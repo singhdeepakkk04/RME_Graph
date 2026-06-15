@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RME Architecture Explorer</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+:root {
+  --bg: #0f172a;
+  --surface: rgba(15,23,42,0.92);
+  --surface2: #1e293b;
+  --border: #334155;
+  --text: #e2e8f0;
+  --text-muted: #94a3b8;
+  --accent: #da7756;
+  --accent2: #3b82f6;
+  --god-color: #fbbf24;
+  --sidebar-w: 400px;
+  --filter-w: 220px;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body, html {
+  width: 100%; height: 100%; overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg); color: var(--text);
+}
+
+/* ── Canvas ── */
+#canvas { position: absolute; inset: 0; }
+svg { width: 100%; height: 100%; }
+
+/* ── Topbar ── */
+#topbar {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface); backdrop-filter: blur(16px);
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 8px 18px; z-index: 30; white-space: nowrap;
+  font-weight: 600; font-size: 0.9rem;
+}
+#topbar span { color: var(--text-muted); font-weight: 400; font-size: 0.8rem; }
+.tb-btn {
+  background: var(--surface2); border: 1px solid var(--border);
+  color: var(--text); padding: 4px 12px; border-radius: 6px;
+  cursor: pointer; font-size: 0.78rem; transition: background 0.15s;
+}
+.tb-btn:hover { background: #334155; }
+.tb-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* ── Filter Panel (left) ── */
+#filter-panel {
+  position: absolute; top: 60px; left: 12px;
+  width: var(--filter-w);
+  max-height: calc(100vh - 80px);
+  background: var(--surface); backdrop-filter: blur(16px);
+  border: 1px solid var(--border); border-radius: 12px;
+  overflow-y: auto; z-index: 20; padding: 14px;
+  transition: transform 0.25s; font-size: 0.82rem;
+}
+#filter-panel.hidden { transform: translateX(calc(-1 * var(--filter-w) - 20px)); }
+.fp-section { margin-bottom: 14px; }
+.fp-title {
+  font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted); margin-bottom: 8px; font-weight: 600;
+}
+.fp-row { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; cursor: pointer; }
+.fp-row input[type=checkbox] { accent-color: var(--accent); cursor: pointer; }
+.fp-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.fp-label { color: var(--text); }
+.fp-row:hover .fp-label { color: var(--accent); }
+.fp-search {
+  width: 100%; background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text); padding: 5px 8px;
+  font-size: 0.82rem; margin-bottom: 10px;
+}
+.fp-search:focus { outline: none; border-color: var(--accent2); }
+#god-only-toggle { width: 100%; }
+
+/* ── Sidebar (right) ── */
+#sidebar {
+  position: absolute; top: 12px; right: -440px;
+  width: var(--sidebar-w);
+  height: calc(100vh - 24px);
+  background: var(--surface); backdrop-filter: blur(16px);
+  border: 1px solid var(--border); border-radius: 12px;
+  display: flex; flex-direction: column;
+  z-index: 20; transition: right 0.28s cubic-bezier(0.4,0,0.2,1);
+  overflow: hidden;
+}
+#sidebar.open { right: 12px; }
+.sb-header {
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+}
+.sb-name { font-size: 1.1rem; font-weight: 700; word-break: break-all; }
+.sb-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.badge {
+  font-size: 0.7rem; font-weight: 700; padding: 2px 8px;
+  border-radius: 4px; text-transform: uppercase; letter-spacing: 0.04em;
+}
+.badge-kind  { background: #1e293b; color: #94a3b8; border: 1px solid #334155; }
+.badge-god   { background: #fbbf2430; color: #fbbf24; border: 1px solid #fbbf24; }
+.badge-comm  { color: #fff; }
+.badge-lang  { background: #1e40af30; color: #93c5fd; border: 1px solid #1e40af; }
+.badge-crit-high   { background: #dc262630; color: #f87171; border: 1px solid #dc2626; }
+.badge-crit-medium { background: #d9770630; color: #fb923c; border: 1px solid #d97706; }
+.badge-crit-low    { background: #16a34a30; color: #4ade80; border: 1px solid #16a34a; }
+.close-btn {
+  position: absolute; top: 12px; right: 14px;
+  background: none; border: none; color: var(--text-muted);
+  font-size: 1.3rem; cursor: pointer; line-height: 1;
+}
+.close-btn:hover { color: var(--text); }
+.sb-body { padding: 14px 18px; overflow-y: auto; flex: 1; }
+.sb-section { margin-bottom: 16px; }
+.sb-section-title {
+  font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted); margin-bottom: 7px; font-weight: 600;
+}
+.sb-purpose {
+  font-size: 0.88rem; line-height: 1.6; color: #cbd5e1;
+  background: #1e293b; border-radius: 6px; padding: 9px 12px;
+  border-left: 3px solid var(--accent);
+}
+.sb-stat-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.sb-stat {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 10px; font-size: 0.78rem;
+}
+.sb-stat-label { color: var(--text-muted); font-size: 0.7rem; display: block; }
+.sb-stat-value { color: var(--text); font-weight: 600; }
+.edge-list { list-style: none; }
+.edge-list li {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 6px 8px; border-radius: 6px; margin-bottom: 4px;
+  background: var(--surface2); border: 1px solid var(--border);
+  cursor: pointer;
+}
+.edge-list li:hover { border-color: var(--accent2); }
+.edge-list .el-top { display: flex; align-items: center; gap: 7px; }
+.el-kind {
+  font-size: 0.68rem; font-weight: 700; padding: 1px 5px; border-radius: 3px;
+  text-transform: uppercase; flex-shrink: 0;
+}
+.el-name { font-size: 0.82rem; color: var(--text); font-family: monospace; }
+.el-why { font-size: 0.75rem; color: #64748b; font-style: italic; margin-left: 2px; }
+.el-empty { color: var(--text-muted); font-size: 0.8rem; font-style: italic; }
+pre {
+  background: #0f172a; border: 1px solid var(--border); border-radius: 6px;
+  padding: 10px; font-size: 0.78rem; overflow-x: auto;
+  white-space: pre-wrap; max-height: 350px; color: #94a3b8;
+}
+.sb-file { font-size: 0.78rem; color: var(--text-muted); font-family: monospace; word-break: break-all; }
+
+/* ── Legend ── */
+#legend {
+  position: absolute; bottom: 12px; right: 12px;
+  background: var(--surface); backdrop-filter: blur(12px);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 14px; z-index: 20; font-size: 0.75rem; min-width: 140px;
+}
+.leg-title { color: var(--text-muted); margin-bottom: 7px; text-transform: uppercase;
+  font-size: 0.65rem; letter-spacing: 0.06em; font-weight: 600; }
+.leg-row { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
+.leg-circle { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.leg-ring { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+  border: 2px solid var(--god-color); background: transparent; }
+
+/* ── Tooltip ── */
+#tooltip {
+  position: absolute; background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 10px; font-size: 0.78rem;
+  pointer-events: none; opacity: 0; transition: opacity 0.15s;
+  z-index: 40; max-width: 260px; color: var(--text);
+}
+
+/* ── D3 node/link styles ── */
+.node-circle {
+  stroke-width: 2px; cursor: pointer;
+  transition: r 0.15s, stroke-width 0.15s;
+}
+.node-circle.god-node { stroke: var(--god-color) !important; stroke-width: 3px; }
+.node-circle:hover { stroke-width: 4px; }
+.node-label {
+  font-size: 11px; fill: var(--text); pointer-events: none;
+  text-anchor: middle; dominant-baseline: middle; user-select: none;
+}
+.link-line {
+  stroke-opacity: 0.35; stroke-width: 1.2px; fill: none;
+}
+.link-line.CALLS     { stroke: #3b82f6; }
+.link-line.INHERITS  { stroke: #10b981; stroke-dasharray: 5,3; }
+.link-line.IMPLEMENTS { stroke: #8b5cf6; stroke-dasharray: 5,3; }
+.link-line.CONTAINS  { stroke: #475569; stroke-opacity: 0.15; }
+.link-line.IMPORTS   { stroke: #475569; stroke-opacity: 0.15; }
+.link-line.RETURNS   { stroke: #f59e0b; stroke-dasharray: 3,3; }
+.link-line.TYPE_OF   { stroke: #f59e0b; stroke-dasharray: 3,3; }
+.link-line.DECORATED_BY { stroke: #ec4899; stroke-dasharray: 4,2; }
+.link-line.RELATES_TO   { stroke: #7c3aed; stroke-opacity: 0.25; }
+.link-line.EMBEDS       { stroke: #06b6d4; }
+.link-line.highlighted { stroke-opacity: 0.9 !important; stroke-width: 2.5px !important; }
+.node-dim .node-circle { opacity: 0.12; }
+.node-dim .node-label  { opacity: 0.07; }
+.link-dim { opacity: 0.05 !important; }
+</style>
+</head>
+<body>
+
+<!-- Topbar -->
+<div id="topbar">
+  RME Architecture Explorer
+  <span id="stats-label">Loading…</span>
+  <button class="tb-btn" id="filter-toggle" onclick="toggleFilterPanel()">Filters</button>
+  <button class="tb-btn" id="labels-toggle" onclick="toggleLabels()">Labels</button>
+  <button class="tb-btn" onclick="resetZoom()">Reset</button>
+</div>
+
+<!-- Filter Panel -->
+<div id="filter-panel">
+  <div class="fp-section">
+    <input class="fp-search" id="search-input" placeholder="Search nodes…" oninput="applySearch(this.value)">
+  </div>
+  <div class="fp-section">
+    <div class="fp-title">Node Kind</div>
+    <div id="kind-filters"></div>
+  </div>
+  <div class="fp-section">
+    <div class="fp-title">Language</div>
+    <div id="lang-filters"></div>
+  </div>
+  <div class="fp-section">
+    <div class="fp-title">Community</div>
+    <div id="comm-filters"></div>
+  </div>
+  <div class="fp-section">
+    <div class="fp-title">Special</div>
+    <label class="fp-row">
+      <input type="checkbox" id="god-only-toggle" onchange="applyFilters()">
+      <span class="fp-dot" style="background:#fbbf24"></span>
+      <span class="fp-label">God nodes only</span>
+    </label>
+  </div>
+  <div class="fp-section">
+    <div class="fp-title">Edge Kind</div>
+    <div id="edge-filters"></div>
+  </div>
+</div>
+
+<!-- Canvas -->
+<div id="canvas"></div>
+
+<!-- Sidebar -->
+<div id="sidebar">
+  <div class="sb-header">
+    <button class="close-btn" onclick="closeSidebar()">×</button>
+    <div class="sb-name" id="sb-name">—</div>
+    <div class="sb-badges" id="sb-badges"></div>
+  </div>
+  <div class="sb-body">
+    <div class="sb-section" id="sb-purpose-section" style="display:none">
+      <div class="sb-section-title">Purpose</div>
+      <div class="sb-purpose" id="sb-purpose"></div>
+    </div>
+    <div class="sb-section">
+      <div class="sb-section-title">Metrics</div>
+      <div class="sb-stat-row" id="sb-stats"></div>
+    </div>
+    <div class="sb-section">
+      <div class="sb-section-title">File</div>
+      <div class="sb-file" id="sb-file">—</div>
+    </div>
+    <div class="sb-section">
+      <div class="sb-section-title">Outgoing Edges</div>
+      <ul class="edge-list" id="sb-out"></ul>
+    </div>
+    <div class="sb-section">
+      <div class="sb-section-title">Incoming Edges</div>
+      <ul class="edge-list" id="sb-in"></ul>
+    </div>
+    <div class="sb-section" id="sb-source-section" style="display:none">
+      <div class="sb-section-title">Source Code</div>
+      <pre id="sb-source"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- Legend -->
+<div id="legend">
+  <div class="leg-title">Legend</div>
+  <div class="leg-row"><div class="leg-ring"></div> God node</div>
+  <div class="leg-row" id="leg-calls">
+    <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="#3b82f6" stroke-width="2"/></svg>
+    CALLS
+  </div>
+  <div class="leg-row">
+    <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="#10b981" stroke-width="2" stroke-dasharray="5,3"/></svg>
+    INHERITS
+  </div>
+  <div class="leg-row">
+    <svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="#f59e0b" stroke-width="2" stroke-dasharray="3,3"/></svg>
+    RETURNS/TYPE
+  </div>
+</div>
+
+<!-- Tooltip -->
+<div id="tooltip"></div>
+
+<!-- Data -->
+<script id="graph-data" type="application/json">GRAPH_PAYLOAD_PLACEHOLDER</script>
+
+<script>
+// ── Parse data ──
+const raw   = JSON.parse(document.getElementById('graph-data').textContent);
+const allNodes = raw.nodes;
+const allEdges = raw.edges;
+const META   = raw.meta;
+
+// Stats label
+document.getElementById('stats-label').textContent =
+  `${META.stats.total_nodes} nodes · ${META.stats.total_edges} edges · ${META.stats.total_communities} communities`;
+
+// ── Node ID → node map ──
+const nodeById = Object.fromEntries(allNodes.map(n => [n.id, n]));
+
+// ── Filter state ──
+const activeKinds  = new Set(META.kinds);
+const activeLangs  = new Set(META.languages);
+const activeComms  = new Set(Object.keys(META.communities).map(Number));
+const activeEdgeKinds = new Set(['CALLS','INHERITS','IMPLEMENTS','RETURNS','TYPE_OF',
+  'DECORATED_BY','EMBEDS','RELATES_TO','CONTAINS','IMPORTS']);
+let godOnlyMode    = false;
+let searchQuery    = '';
+let labelsVisible  = true;
+
+// ── SVG setup ──
+const W = window.innerWidth, H = window.innerHeight;
+const svg = d3.select('#canvas').append('svg')
+  .attr('width', W).attr('height', H);
+
+const defs = svg.append('defs');
+// Arrow markers per edge kind
+const arrowKinds = ['CALLS','INHERITS','IMPLEMENTS','RETURNS','TYPE_OF','DECORATED_BY','EMBEDS'];
+const edgeStrokeMap = {
+  CALLS:'#3b82f6', INHERITS:'#10b981', IMPLEMENTS:'#8b5cf6',
+  RETURNS:'#f59e0b', TYPE_OF:'#f59e0b', DECORATED_BY:'#ec4899',
+  EMBEDS:'#06b6d4', CONTAINS:'#475569', IMPORTS:'#475569', RELATES_TO:'#7c3aed'
+};
+arrowKinds.forEach(k => {
+  defs.append('marker')
+    .attr('id', `arrow-${k}`).attr('viewBox','0 -4 8 8')
+    .attr('refX', 14).attr('refY', 0)
+    .attr('markerWidth', 5).attr('markerHeight', 5)
+    .attr('orient', 'auto')
+    .append('path').attr('d','M0,-4L8,0L0,4').attr('fill', edgeStrokeMap[k] || '#475569');
+});
+
+const zoomBehaviour = d3.zoom().scaleExtent([0.05, 5])
+  .on('zoom', e => container.attr('transform', e.transform));
+svg.call(zoomBehaviour).on('dblclick.zoom', null);
+
+const container = svg.append('g');
+const linkGroup = container.append('g').attr('class','links');
+const nodeGroup = container.append('g').attr('class','nodes');
+
+// ── Force simulation ──
+let simulation;
+
+function buildSimulation(nodes, edges) {
+  return d3.forceSimulation(nodes)
+    .force('link', d3.forceLink(edges).id(d => d.id).distance(d => {
+      if (d.kind === 'CONTAINS' || d.kind === 'IMPORTS') return 60;
+      if (d.kind === 'CALLS') return 90;
+      return 100;
+    }).strength(d => {
+      if (d.kind === 'CONTAINS') return 0.8;
+      if (d.kind === 'CALLS') return 0.35;
+      return 0.2;
+    }))
+    .force('charge', d3.forceManyBody().strength(d => {
+      if (d.kind === 'file') return -250;
+      if (d.is_god_node) return -400;
+      return -120;
+    }))
+    .force('center', d3.forceCenter(W / 2, H / 2))
+    .force('collision', d3.forceCollide().radius(d => nodeRadius(d) + 4))
+    .force('x', d3.forceX(W / 2).strength(0.03))
+    .force('y', d3.forceY(H / 2).strength(0.03));
+}
+
+function nodeRadius(d) {
+  if (d.kind === 'folder' || d.kind === 'file') return 9;
+  if (d.kind === 'class') return 8;
+  if (d.kind === 'concept') return 7;
+  if (d.is_god_node) return 10;
+  return 6;
+}
+
+function nodeColor(d) {
+  const commColor = META.communities[String(d.community)] || '#94a3b8';
+  return commColor;
+}
+
+function kindStroke(kind) {
+  const m = { file:'#475569', function:'#da7756', class:'#3b82f6',
+    db_table:'#f59e0b', concept:'#8b5cf6', folder:'#38bdf8' };
+  return m[kind] || '#64748b';
+}
+
+// ── Filter logic ──
+function getVisibleNodes() {
+  return allNodes.filter(n => {
+    if (!activeKinds.has(n.kind)) return false;
+    if (n.language && n.language !== 'concept' && !activeLangs.has(n.language)) return false;
+    if (!activeComms.has(n.community)) return false;
+    if (godOnlyMode && !n.is_god_node) return false;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      if (!n.name.toLowerCase().includes(q) &&
+          !n.file_path.toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function getVisibleEdges(visibleIds) {
+  return allEdges.filter(e =>
+    activeEdgeKinds.has(e.kind) &&
+    visibleIds.has(e.source?.id ?? e.source) &&
+    visibleIds.has(e.target?.id ?? e.target)
+  );
+}
+
+// ── Render ──
+let linkSel, nodeSel, labelSel;
+
+function render() {
+  const visNodes = getVisibleNodes();
+  const visIds = new Set(visNodes.map(n => n.id));
+  const visEdges = getVisibleEdges(visIds);
+
+  // Stop old simulation
+  if (simulation) simulation.stop();
+
+  // Make shallow copies so D3 can attach x/y
+  const simNodes = visNodes.map(n => Object.assign({}, n));
+  const simNodeById = Object.fromEntries(simNodes.map(n => [n.id, n]));
+  const simEdges = visEdges.map(e => ({
+    ...e,
+    source: simNodeById[e.source?.id ?? e.source] || e.source,
+    target: simNodeById[e.target?.id ?? e.target] || e.target,
+  })).filter(e => e.source?.id && e.target?.id);
+
+  // Clear
+  linkGroup.selectAll('*').remove();
+  nodeGroup.selectAll('*').remove();
+
+  // Links
+  linkSel = linkGroup.selectAll('line.link-line')
+    .data(simEdges)
+    .join('line')
+    .attr('class', d => `link-line ${d.kind}`)
+    .attr('marker-end', d => arrowKinds.includes(d.kind) ? `url(#arrow-${d.kind})` : null);
+
+  // Node groups
+  const nodeG = nodeGroup.selectAll('g.node-g')
+    .data(simNodes, d => d.id)
+    .join('g')
+    .attr('class', 'node-g')
+    .call(d3.drag()
+      .on('start', dragStart)
+      .on('drag',  dragged)
+      .on('end',   dragEnd))
+    .on('click', (event, d) => { event.stopPropagation(); openSidebar(d, simNodes, simEdges); })
+    .on('mouseover', (event, d) => showTooltip(event, d))
+    .on('mousemove', (event) => moveTooltip(event))
+    .on('mouseout', hideTooltip);
+
+  nodeSel = nodeG.append('circle')
+    .attr('class', d => `node-circle ${d.is_god_node ? 'god-node' : ''}`)
+    .attr('r', d => nodeRadius(d))
+    .attr('fill', d => nodeColor(d) + 'cc')
+    .attr('stroke', d => d.is_god_node ? '#fbbf24' : kindStroke(d.kind));
+
+  labelSel = nodeG.append('text')
+    .attr('class', 'node-label')
+    .attr('dy', d => nodeRadius(d) + 11)
+    .text(d => d.name.length > 18 ? d.name.slice(0, 16) + '…' : d.name)
+    .style('display', labelsVisible ? null : 'none');
+
+  simulation = buildSimulation(simNodes, simEdges);
+  simulation.on('tick', () => {
+    linkSel
+      .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+      .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+    nodeG.attr('transform', d => `translate(${d.x},${d.y})`);
+  });
+
+  // Click on canvas background → deselect
+  svg.on('click', () => {
+    closeSidebar();
+    clearHighlight();
+  });
+}
+
+// ── Drag ──
+function dragStart(event, d) {
+  if (!event.active) simulation.alphaTarget(0.3).restart();
+  d.fx = d.x; d.fy = d.y;
+}
+function dragged(event, d) { d.fx = event.x; d.fy = event.y; }
+function dragEnd(event, d) {
+  if (!event.active) simulation.alphaTarget(0);
+  d.fx = null; d.fy = null;
+}
+
+// ── Highlight ──
+function highlightNode(nodeId) {
+  // Dim everything first
+  nodeGroup.selectAll('g.node-g').classed('node-dim', d => d.id !== nodeId);
+  linkSel.classed('link-dim', d =>
+    (d.source?.id ?? d.source) !== nodeId && (d.target?.id ?? d.target) !== nodeId
+  );
+  // Un-dim connected nodes
+  linkSel.each(function(d) {
+    const sid = d.source?.id ?? d.source;
+    const tid = d.target?.id ?? d.target;
+    if (sid === nodeId || tid === nodeId) {
+      const connId = sid === nodeId ? tid : sid;
+      nodeGroup.selectAll('g.node-g').filter(n => n.id === connId).classed('node-dim', false);
+      d3.select(this).classed('link-dim', false).classed('highlighted', true);
+    }
+  });
+}
+
+function clearHighlight() {
+  nodeGroup.selectAll('g.node-g').classed('node-dim', false);
+  if (linkSel) linkSel.classed('link-dim', false).classed('highlighted', false);
+}
+
+// ── Tooltip ──
+const tooltip = document.getElementById('tooltip');
+function showTooltip(event, d) {
+  tooltip.innerHTML =
+    `<strong>${d.name}</strong> <span style="color:#64748b">[${d.kind}]</span>` +
+    (d.community >= 0 ? `<br>Community ${d.community}` : '') +
+    (d.is_god_node ? '<br>⚡ God node' : '') +
+    (d.purpose ? `<br><em style="color:#94a3b8">${d.purpose.slice(0,80)}…</em>` : '');
+  tooltip.style.opacity = '1';
+  moveTooltip(event);
+}
+function moveTooltip(event) {
+  tooltip.style.left = (event.clientX + 12) + 'px';
+  tooltip.style.top  = (event.clientY - 10) + 'px';
+}
+function hideTooltip() { tooltip.style.opacity = '0'; }
+
+// ── Sidebar ──
+const EDGE_KIND_COLORS = {
+  CALLS:'#3b82f6', INHERITS:'#10b981', IMPLEMENTS:'#8b5cf6',
+  RETURNS:'#f59e0b', TYPE_OF:'#f59e0b', DECORATED_BY:'#ec4899',
+  CONTAINS:'#475569', IMPORTS:'#475569', EMBEDS:'#06b6d4', RELATES_TO:'#7c3aed'
+};
+
+function openSidebar(d, simNodes, simEdges) {
+  document.getElementById('sb-name').textContent = d.name;
+  highlightNode(d.id);
+
+  // Badges
+  const badges = document.getElementById('sb-badges');
+  badges.innerHTML = '';
+  const addBadge = (text, cls, style='') => {
+    const b = document.createElement('span');
+    b.className = `badge ${cls}`;
+    b.textContent = text;
+    if (style) b.setAttribute('style', style);
+    badges.appendChild(b);
+  };
+  addBadge(d.kind, 'badge-kind');
+  if (d.is_god_node) addBadge('⚡ God Node', 'badge-god');
+  if (d.community >= 0) addBadge(`C${d.community}`, 'badge-comm',
+    `background:${META.communities[d.community]}30;color:${META.communities[d.community]};border:1px solid ${META.communities[d.community]}`);
+  if (d.language && d.language !== 'concept') addBadge(d.language, 'badge-lang');
+  if (d.criticality === 'high')   addBadge('high criticality', 'badge-crit-high');
+  if (d.criticality === 'medium') addBadge('medium criticality', 'badge-crit-medium');
+  if (d.criticality === 'low')    addBadge('low criticality', 'badge-crit-low');
+
+  // Purpose
+  const purposeSection = document.getElementById('sb-purpose-section');
+  const purposeEl = document.getElementById('sb-purpose');
+  if (d.purpose) {
+    purposeEl.textContent = d.purpose;
+    purposeSection.style.display = '';
+  } else { purposeSection.style.display = 'none'; }
+
+  // Stats
+  document.getElementById('sb-stats').innerHTML = [
+    ['Betweenness', d.betweenness.toFixed(4)],
+    ['PageRank', d.pagerank.toFixed(4)],
+    ['Degree', d.degree],
+    ['Community', d.community >= 0 ? d.community : '—'],
+  ].map(([label, val]) =>
+    `<div class="sb-stat"><span class="sb-stat-label">${label}</span><span class="sb-stat-value">${val}</span></div>`
+  ).join('');
+
+  // File
+  document.getElementById('sb-file').textContent = d.file_path
+    ? `${d.file_path}:${d.line_start}` : '—';
+
+  // Edge lists
+  function renderEdgeList(elId, edges) {
+    const el = document.getElementById(elId);
+    if (!edges.length) {
+      el.innerHTML = '<li class="el-empty">None</li>';
+      return;
+    }
+    el.innerHTML = edges.slice(0, 20).map(e => {
+      const isOut = elId === 'sb-out';
+      const peerId = isOut ? (e.target?.id ?? e.target) : (e.source?.id ?? e.source);
+      const peer = nodeById[peerId] || { name: peerId.split(':').pop() };
+      const color = EDGE_KIND_COLORS[e.kind] || '#64748b';
+      return `<li onclick="event.stopPropagation(); openSidebarById('${peerId}', simNodes, simEdges)">
+        <div class="el-top">
+          <span class="el-kind" style="background:${color}22;color:${color};border:1px solid ${color}44">${e.kind}</span>
+          <span class="el-name">${peer.name}</span>
+        </div>
+        ${e.why ? `<div class="el-why">${e.why.slice(0,90)}</div>` : ''}
+      </li>`;
+    }).join('');
+  }
+
+  const outEdges = simEdges.filter(e => (e.source?.id ?? e.source) === d.id);
+  const inEdges  = simEdges.filter(e => (e.target?.id ?? e.target) === d.id);
+  renderEdgeList('sb-out', outEdges);
+  renderEdgeList('sb-in', inEdges);
+
+  // Source
+  const srcSection = document.getElementById('sb-source-section');
+  const srcEl = document.getElementById('sb-source');
+  if (d.raw_source && d.raw_source.trim()) {
+    srcEl.textContent = d.raw_source;
+    srcSection.style.display = '';
+  } else { srcSection.style.display = 'none'; }
+
+  document.getElementById('sidebar').classList.add('open');
+
+  // Store refs for edge-click navigation
+  window._simNodes = simNodes;
+  window._simEdges = simEdges;
+}
+
+window.openSidebarById = function(id, simNodes, simEdges) {
+  const n = simNodes.find(x => x.id === id);
+  if (n) openSidebar(n, simNodes || window._simNodes, simEdges || window._simEdges);
+};
+
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  clearHighlight();
+}
+
+// ── Build filter UI ──
+function buildFilters() {
+  // Kind filters
+  const kf = document.getElementById('kind-filters');
+  META.kinds.forEach(k => {
+    const row = document.createElement('label');
+    row.className = 'fp-row';
+    row.innerHTML = `
+      <input type="checkbox" checked data-kind="${k}" onchange="toggleKind('${k}', this.checked)">
+      <span class="fp-dot" style="background:${kindStroke(k)}"></span>
+      <span class="fp-label">${k}</span>`;
+    kf.appendChild(row);
+  });
+
+  // Language filters
+  const lf = document.getElementById('lang-filters');
+  if (META.languages.length === 0) {
+    lf.innerHTML = '<span style="color:#64748b;font-size:0.78rem">None detected</span>';
+  }
+  META.languages.forEach(l => {
+    const row = document.createElement('label');
+    row.className = 'fp-row';
+    row.innerHTML = `
+      <input type="checkbox" checked data-lang="${l}" onchange="toggleLang('${l}', this.checked)">
+      <span class="fp-dot" style="background:#3b82f6"></span>
+      <span class="fp-label">${l}</span>`;
+    lf.appendChild(row);
+  });
+
+  // Community filters
+  const cf = document.getElementById('comm-filters');
+  Object.entries(META.communities).forEach(([id, color]) => {
+    const label = id === '-1' ? 'Ungrouped' : `Community ${id}`;
+    const row = document.createElement('label');
+    row.className = 'fp-row';
+    row.innerHTML = `
+      <input type="checkbox" checked data-comm="${id}" onchange="toggleComm(${id}, this.checked)">
+      <span class="fp-dot" style="background:${color}"></span>
+      <span class="fp-label">${label}</span>`;
+    cf.appendChild(row);
+  });
+
+  // Edge kind filters
+  const ef = document.getElementById('edge-filters');
+  const edgeKinds = [...new Set(allEdges.map(e => e.kind))];
+  edgeKinds.forEach(k => {
+    const color = EDGE_KIND_COLORS[k] || '#64748b';
+    const row = document.createElement('label');
+    row.className = 'fp-row';
+    row.innerHTML = `
+      <input type="checkbox" checked data-edgekind="${k}" onchange="toggleEdgeKind('${k}', this.checked)">
+      <span class="fp-dot" style="background:${color}"></span>
+      <span class="fp-label">${k}</span>`;
+    ef.appendChild(row);
+  });
+}
+
+// ── Filter toggles ──
+function toggleKind(k, on) {
+  on ? activeKinds.add(k) : activeKinds.delete(k);
+  applyFilters();
+}
+function toggleLang(l, on) {
+  on ? activeLangs.add(l) : activeLangs.delete(l);
+  applyFilters();
+}
+function toggleComm(c, on) {
+  on ? activeComms.add(Number(c)) : activeComms.delete(Number(c));
+  applyFilters();
+}
+function toggleEdgeKind(k, on) {
+  on ? activeEdgeKinds.add(k) : activeEdgeKinds.delete(k);
+  applyFilters();
+}
+function applyFilters() {
+  godOnlyMode = document.getElementById('god-only-toggle').checked;
+  render();
+}
+function applySearch(val) {
+  searchQuery = val;
+  applyFilters();
+}
+
+// ── Controls ──
+window.toggleFilterPanel = function() {
+  const fp = document.getElementById('filter-panel');
+  fp.classList.toggle('hidden');
+  document.getElementById('filter-toggle').classList.toggle('active',
+    !fp.classList.contains('hidden'));
+};
+window.toggleLabels = function() {
+  labelsVisible = !labelsVisible;
+  document.getElementById('labels-toggle').classList.toggle('active', labelsVisible);
+  if (labelSel) labelSel.style('display', labelsVisible ? null : 'none');
+};
+window.resetZoom = function() {
+  svg.transition().duration(500).call(zoomBehaviour.transform, d3.zoomIdentity);
+};
+
+function kindStroke(kind) {
+  return { file:'#475569', function:'#da7756', class:'#3b82f6',
+    db_table:'#f59e0b', concept:'#8b5cf6', folder:'#38bdf8' }[kind] || '#64748b';
+}
+
+// ── Init ──
+buildFilters();
+render();
+</script>
+</body>
+</html>

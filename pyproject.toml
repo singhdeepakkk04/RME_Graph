@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rme_graph"
+version = "0.1.0"
+description = "Repository Memory Engine: persistent knowledge graph for AI coding agents"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "tree-sitter>=0.23.0",
+    "tree-sitter-python",
+    "tree-sitter-javascript",
+    "tree-sitter-typescript",
+    "tree-sitter-go",
+    "tree-sitter-rust",
+    "tree-sitter-java",
+    "tree-sitter-c",
+    "tree-sitter-ruby",
+    "tree-sitter-c-sharp",
+    "click",
+    "requests",
+    "pypdf",
+    "networkx>=3.0",
+    "watchdog>=3.0",
+]
+
+[project.scripts]
+rme = "rme_graph.__main__:main"
+
+[project.optional-dependencies]
+leiden  = ["leidenalg>=0.10", "igraph>=0.11"]
+infomap = ["infomap>=2.7"]
+# Install all community-detection extras: pip install rme_graph[community]
+community = ["leidenalg>=0.10", "igraph>=0.11", "infomap>=2.7"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=4.0.0",
+]
+
+[tool.setuptools]
+packages = [
+    "rme_graph",
+    "rme_graph.analysis",
+    "rme_graph.benchmark",
+    "rme_graph.cluster",
+    "rme_graph.dedup",
+    "rme_graph.export",
+    "rme_graph.extraction",
+    "rme_graph.extraction.languages",
+    "rme_graph.historical",
+    "rme_graph.hooks",
+    "rme_graph.ingest",
+    "rme_graph.impact",
+    "rme_graph.install",
+    "rme_graph.mcp",
+    "rme_graph.pr",
+    "rme_graph.reports",
+    "rme_graph.semantic",
+    "rme_graph.storage",
+    "rme_graph.viz",
+    "rme_graph.watch",
+]
